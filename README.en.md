@@ -19,6 +19,22 @@ The helpers leave chat history and persistent memory alone. A locally reversible
 3. Use stable inputs. File identity, size and timestamp checks detect many changes during a read. They cannot lock files or detect every edit. Use a finished interval or a stable copy of a growing log.
 4. Check for truncated responses. A visible `complete=true` is insufficient if the rest of the JSON is missing. Verify conclusions against current sources.
 
+### Blender, Computer Use, CLI and MCP
+
+Separate local processing, tool results and network usage. Startup counts, screenshot counts and local history sizes cannot establish upload volume. The skill cannot intercept automatic screenshots, client history, handshakes or remote transfers.
+
+- In Blender query the required objects and fields in the existing session. Check dimensions and mesh counts numerically. Preserve views, topology checks, material, lighting, animation and final render review. Prefer accessible local reference paths for batches and check the originals when needed.
+- In Computer Use check text and state through supported structured reads when sufficient. Watch completion signals, inspect the real interface for layout, occlusion and interaction, and refresh evidence after changes. Preserve required screenshots and confirmations.
+- For CLI and MCP reuse trusted sessions when appropriate. Limit bulky responses at source by selecting fields and objects. Keep complete private logs, stderr and exit status. Follow every relevant page and verify exceptions. Never rerun a write just to get shorter output.
+
+To try a read-only scene query with an installed Blender, run this inside `skills/traffic-saver`. It starts a separate default scene without loading a project.
+
+~~~sh
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python scripts/blender_facts.py -- Cube
+~~~
+
+In existing Blender Python sessions the helper exposes `facts(bpy.context, names)`. Query up to twelve exact names in the current view layer or pass an empty list for counts and settings. Inspect status fields. Viewport counts and visibility flags cannot establish final render appearance. See [tool review](skills/traffic-saver/references/tool-review.md).
+
 ## Install
 
 Download the repository and copy the [traffic-saver directory](skills/traffic-saver) with all its contents to **one** of these locations. Check for an existing installation before copying.
@@ -35,7 +51,7 @@ Alternatively, ask Codex to install the skill.
 
 Codex can [select a matching skill](https://learn.chatgpt.com/docs/build-skills) automatically. You can also invoke `$traffic-saver` explicitly. To make the preference part of new sessions, ask Codex once after installation.
 
-> Preserve my existing user-level AGENTS.md and add or merge this preference. Use $traffic-saver by default for visual batches, video review, repeated screenshot checks, repetitive logs and multi-round revision comparisons. Skip small jobs. If the baseline is uncertain or context has changed, reread the relevant source, dependencies and constraints first. Preserve reasoning effort, speed, verification and necessary context. Do not clear history or modify memory to save bandwidth.
+> Preserve my existing user-level AGENTS.md and add or merge this preference. Use $traffic-saver by default for visual batches, video review, repeated screenshot, Blender or Computer Use checks, large CLI or MCP outputs, repetitive logs and revision comparisons. Skip small jobs. If the baseline is uncertain or context has changed, reread the relevant source, dependencies and constraints first. Preserve reasoning effort, speed, verification and necessary context. Do not clear history or modify memory to save bandwidth.
 
 [User instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md) guide the agent. They cannot enforce invocation on every task or intercept requests. Installation alone does not edit those preferences. Remove the added preference to opt out.
 
@@ -79,13 +95,15 @@ python scripts/measure.py A.png B.png --compare .traffic-review/REPLACE_WITH_PRE
 ### Optional exact comparisons
 
 ~~~sh
-python scripts/lossless.py screen.png --out .traffic-review
-python scripts/preview.py diff before.png after.png --skip-full-frame --out .traffic-review
+python scripts/lossless.py A.png B.png --out .traffic-review
+python scripts/preview.py diff before.png after.png --skip-full-frame --compact --out .traffic-review
 python scripts/changes.py before.txt after.txt --context 3
 python scripts/repeats.py build.log
 ~~~
 
 - **Full-size review.** For plain static 8-bit PNGs between 32 KiB and 64 MiB, up to 16 million pixels, verify every decoded RGBA pixel after lossless WebP encoding. Skip if the viewer lacks support, the copy would save less than 10%, or the input carries color profiles or orientation data. Review copies omit metadata. Honor `use_original` and check originals for color, edits and delivery.
+- **Batch review.** The single-file output is unchanged. For 2–12 inputs, inspect every entry in `items` in order. Where applicable, `duplicate_of` gives the first 1-based position. Detected source changes invalidate the batch.
+- **Compact crops.** Add `--compact` to `crop` or `diff` to use RGB PNG only for entirely opaque crops. Other crops retain RGBA, including hidden colors. The comparison always checks all four channels. Some textures can grow. Omit this option when channel format matters.
 - **Distant screenshot changes.** Review every pair. The `--regions` option checks all pixels, pads by 96 pixels and splits into at most six regions if their combined area is at most half the single crop area. A `single` strategy combines all changes. The skill uses `--skip-full-frame` to enable regions and avoid writing redundant full-size pairs. Honor `prefer_originals` and read `review_reasons` for size or display risks. Image and video overviews are marked `lossy`.
 - **Revisions.** Compare two previously identified UTF-8 snapshots up to 2 MiB and 100,000 lines each. Quoted hunks preserve whitespace and line endings. The header shows both fingerprints, the hunk count and omitted unchanged lines. Provide the 64-digit SHA-256 recorded at review with `--before-sha256 HEX`. A mismatch rejects the entire comparison. An `unchecked` baseline had no prior fingerprint. A `matched` baseline confirms bytes alone. Hashing an unverified candidate twice cannot establish prior review. Exit 1 means use originals. Exit 2 indicates invalid arguments or unavailable inputs. Avoid applying this output as a Git patch.
 - **Repeated logs.** Only identical adjacent UTF-8 lines are folded. With intact JSON and `complete=true`, expand each `[count, line]` in order to restore every byte. Add `--numbered` for `[first line, count, line]` with 1-based positions. Otherwise inspect the source. Both text helpers default to 8192 output bytes, adjustable with `--max-bytes`.
@@ -140,6 +158,6 @@ The reviewed fingerprint matches approved.ini. The change from 30 to 60 ms viola
 
 ## Privacy and removal
 
-The helpers process explicitly selected local files. They make no network requests, collect no telemetry and never inspect account credentials, chat history or proxy settings on their own. Cloud placeholders can cause the operating system to fetch files. Material shown to a model may still travel over the network. Treat crops, logs and excerpts as private. Keep scratch directories out of version control.
+The helpers process selected local files or the Blender scene explicitly queried. They make no network requests, collect no telemetry and never inspect account credentials, chat history or proxy settings on their own. Cloud placeholders can cause the operating system to fetch files. Material shown to a model may still travel over the network. Treat crops, scene details, logs and excerpts as private. Keep scratch directories out of version control.
 
 To uninstall, remove the installed traffic-saver directory and any unneeded preview copies. An independent community project.

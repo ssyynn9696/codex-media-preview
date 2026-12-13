@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from local_inputs import ensure_unchanged, local_file, snapshot
-from lossless import png_layout
+from lossless import REVIEW_ERRORS, png_layout
 from measure import duplicate_map
 
 try:
@@ -228,7 +228,17 @@ def details(args: argparse.Namespace, paths: list[Path], sizes: list[int]) -> di
     info["source_size"] = (w, h)
 
     def render(crop: Box) -> dict:
-        crops = [save_review(im.crop(crop), args.out, detail=True) for im in images]
+        crops = []
+        for im in images:
+            tile = im.crop(crop)
+            # Compare in RGBA first. Only an entirely opaque *crop* can omit
+            # its constant alpha plane without changing any decoded pixel.
+            if args.compact and tile.getchannel("A").getextrema() == (255, 255):
+                tile = tile.convert("RGB")
+            item = save_review(tile, args.out, detail=True)
+            if args.compact:
+                item["mode"] = tile.mode
+            crops.append(item)
         info["review_bytes"] += sum(c["bytes"] for c in crops)
         return {"crop_box": crop, "crops": crops}
 
@@ -296,6 +306,9 @@ def main() -> int:
                       help=f"Use up to {MAX_REGIONS} before/after pairs if this at least halves the padded area")
     diff.add_argument("--skip-full-frame", action="store_true",
                       help="Use --regions and skip writing copies if the final pair covers both full images")
+    for sub in (crop, diff):
+        sub.add_argument("--compact", action="store_true",
+                         help="Allow RGB PNG for fully opaque crops only. Keep translucent pixels in RGBA.")
     for sub in (images, video, crop, diff):
         sub.add_argument("--out", type=Path, required=True, help="Local scratch directory")
     for sub, default in ((images, 1024), (video, 1440)):
@@ -313,7 +326,7 @@ def main() -> int:
         ensure_unchanged(paths, before)
         print(json.dumps(result))
         return 0
-    except (ValueError, OSError, Image.DecompressionBombError, SyntaxError, RuntimeError, TypeError) as exc:
+    except REVIEW_ERRORS as exc:
         print(f"Cannot prepare preview: {exc}", file=sys.stderr)
         return 2
 

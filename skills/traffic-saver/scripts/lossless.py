@@ -5,15 +5,24 @@ import argparse
 import hashlib
 import io
 import json
+import struct
 import zlib
 from pathlib import Path
 
 from local_inputs import SourceChanged, ensure_unchanged, local_file, snapshot
+from measure import duplicate_map
 
 try:
     from PIL import Image, ImageChops, features
 except ImportError:
     raise SystemExit("Install Pillow or use the original image directly.")
+
+
+MIN_BYTES = 32768
+MAX_BYTES = 64 * 1024 * 1024
+REVIEW_ERRORS = (OSError, ValueError, RuntimeError, SyntaxError, TypeError, struct.error,
+                 IndexError, OverflowError, Image.DecompressionBombError)
+UNVERIFIED = "Cannot verify a local review copy. Inspect the original or check the path."
 
 
 def original(reason: str) -> dict:
@@ -58,6 +67,10 @@ def png_layout(path: Path) -> tuple[int, bool]:
                 raise ValueError(invalid)
             if kind == b"IDAT":
                 seen_data = True
+            elif kind == b"tRNS" and (seen_data or not (
+                    (color == 0 and size == 2) or (color == 2 and size == 6)
+                    or (color == 3 and 1 <= size <= 256))):
+                raise ValueError(invalid)
             elif kind == b"tRNS" and color == 0 and depth < 8:
                 # Low-bit grayscale samples can be expanded to 8 bits while the
                 # transparency key is still in its original, smaller range.
@@ -91,7 +104,7 @@ def make_copy(source: Path, out: Path) -> dict:
     """Use only for pixel review in a viewer that accepts WebP."""
     before = snapshot([source])
     size = before[0].st_size
-    if not 32768 <= size <= 64 * 1024 * 1024:
+    if not MIN_BYTES <= size <= MAX_BYTES:
         return original("Skip small inputs and expensive conversions.")
     if not features.check("webp") or not plain_png(source):
         return original("Requires a plain 8-bit static PNG and lossless WebP support.")
@@ -127,17 +140,70 @@ def make_copy(source: Path, out: Path) -> dict:
             "file": str(dest), "size": pixels.size, "verified": "All decoded 8-bit RGBA pixels. Metadata omitted."}
 
 
+def make_batch(names: list[str], out: Path) -> dict:
+    """Reuse verified results only within this batch, retaining every input position."""
+    paths = {}
+    for name in dict.fromkeys(names):
+        try:
+            paths[name] = local_file(name)
+        except REVIEW_ERRORS:
+            # An invalid argument must not borrow another input's result.
+            continue
+    sources = list(paths.values())
+    before = snapshot(sources)
+    # Repeated arguments need no hash. Compare distinct, same-size candidates
+    # by source bytes, never by converted pixels or coincident WebP output.
+    sizes = {name: stat.st_size for name, stat in zip(paths, before, strict=True)
+             if MIN_BYTES <= stat.st_size <= MAX_BYTES}
+    candidates = list(sizes)
+    try:
+        duplicates = duplicate_map([paths[name] for name in candidates], list(sizes.values()))
+    except OSError:
+        # A locked file can prevent hashing. Try each input independently
+        # while retaining the final stability check for the entire set.
+        duplicates = {}
+    aliases = {candidates[i-1]: candidates[first-1] for i, first in duplicates.items()}
+
+    items = []
+    seen = {}
+    for index, name in enumerate(names, 1):
+        source = aliases.get(name, name)
+        if source not in paths:
+            result = original(UNVERIFIED)
+        elif source in seen:
+            first = seen[source]
+            result = dict(items[first-1], duplicate_of=first)
+        else:
+            seen[source] = index
+            try:
+                result = make_copy(paths[source], out)
+            except REVIEW_ERRORS:
+                result = original(UNVERIFIED)
+        items.append(dict(result, index=index))
+    ensure_unchanged(sources, before)
+    return {"items": items, "note": "Check originals for metadata. Preserve each input's role and order."}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("file")
+    parser.add_argument("files", nargs="+", help="1 to 12 local files, in order")
     parser.add_argument("--out", type=Path, required=True, help="Private local scratch directory")
     args = parser.parse_args()
+    if len(args.files) > 12:
+        parser.error("Split inputs into batches of up to 12 images.")
     try:
         if args.out.as_posix().startswith("//") or args.out.resolve().as_posix().startswith("//"):
             raise ValueError("Choose a local output directory.")
-        result = make_copy(local_file(args.file), args.out)
-    except (OSError, ValueError, RuntimeError, SyntaxError, TypeError, Image.DecompressionBombError):
-        result = original("Cannot verify a local review copy. Inspect the original or check the path.")
+        if len(args.files) == 1:
+            result = make_copy(local_file(args.files[0]), args.out)
+        else:
+            result = make_batch(args.files, args.out)
+    except SourceChanged as exc:
+        result = original(str(exc))
+    except REVIEW_ERRORS:
+        result = original(UNVERIFIED)
+    if len(args.files) > 1 and result.get("use_original"):
+        result["items"] = [dict(result, index=i) for i in range(1, len(args.files) + 1)]
     print(json.dumps(result))
 
 

@@ -1,6 +1,6 @@
 ---
 name: traffic-saver
-description: Reduce redundant inputs during bulk visual review, repeated prototype screenshots, large repetitive logs or revision comparisons. Use for 批量审图、视频定位、原型对比、重复日志、多轮修订、节省流量. Preserve context, quality and speed.
+description: Reduce redundant inputs in visual batches, repeated Blender and Computer Use checks, large CLI/MCP outputs, repetitive logs and revision comparisons. Use for 批量审图、视频定位、原型对比、建模复核、重复日志、多轮修订、节省流量. Preserve context, quality and speed.
 ---
 
 # Traffic Saver
@@ -17,9 +17,10 @@ description: Reduce redundant inputs during bulk visual review, repeated prototy
 
 - Revisions with a reviewed baseline still in context: `python scripts/changes.py BEFORE AFTER`. If recorded at review, pass `--before-sha256 HEX`. A match verifies bytes only. Check omitted context for units, defaults, callers, earlier scenes, character knowledge and later consequences. Reread whole relevant sections for global questions.
 - Repetitive UTF-8 logs: `python scripts/repeats.py LOG --numbered`. Require intact JSON with `complete=true` for ordered [start, count, text] runs. Check rare exceptions, counts, order and underlying task status. `python scripts/excerpt.py LOG --match error --context 3` is navigation only. Check gaps, clipped lines, omitted hits and other languages or failure indicators in the source.
-- Repeated screenshots: `python scripts/preview.py diff BEFORE AFTER --skip-full-frame --out DIR`. Inspect all changed pairs in context. A `single` strategy combines all changes. Verify full layouts, accessibility and interactions separately. For native detail use `python scripts/preview.py crop FILE --box X Y WIDTH HEIGHT --out DIR` in EXIF-oriented pixels.
+- Repeated screenshots: `python scripts/preview.py diff BEFORE AFTER --skip-full-frame --compact --out DIR`. Inspect all changed pairs in context. A `single` strategy combines all changes. Verify layouts and interactions independently. For native detail use `python scripts/preview.py crop FILE --box X Y WIDTH HEIGHT --compact --out DIR` in oriented pixels. Omit `--compact` if the alpha channel format matters.
 - `python scripts/preview.py images A B --out DIR` and `python scripts/preview.py video CLIP --frames 6 --out DIR` are lossy navigation aids. Check originals for text, texture, transparency and color. Use continuous footage and audio for motion, brief defects and timing. Never substitute previews for editing inputs or deliverables.
-- `python scripts/lossless.py FILE --out DIR` verifies decoded RGBA pixels of plain PNGs for WebP-capable viewers. Use originals for display metadata. `python scripts/measure.py A B` checks duplicate bytes. Add `--sha256` only when version tracking helps.
+- For plain PNGs in WebP-capable viewers use `python scripts/lossless.py A B --out DIR` (1–12 inputs per process). Check each item for fallback. Reuse verified copies for the same review only. Use originals for display metadata. `python scripts/measure.py A B` checks duplicate bytes. Add `--sha256` for version tracking.
+- For repeated Blender, Computer Use or bulky CLI/MCP work consult the relevant section in [tool review](references/tool-review.md). Query facts directly, preserve required visual checks, scope large results at source and avoid duplicate setup. Prefer accessible original file paths before attaching batches. Never restrict necessary evidence.
 - For tables check every relevant row locally, including exceptions and totals. For browser work check structure with page text and appearance with actual visuals.
 
 Local byte counts do not measure uploads or billing. Keep private material out of public outputs.
