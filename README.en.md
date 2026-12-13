@@ -1,10 +1,41 @@
 # Traffic Saver for Codex
 
-[中文说明](README.md) · [Skill](skills/traffic-saver) · [MIT license](LICENSE)
+Traffic Saver is a Codex skill that reduces repeated uploads by comparing screenshots, checking Blender scenes, inspecting logs and reviewing revisions locally. Keep original sources available for fine details, context and final acceptance.
 
-Review visual changes and long logs using small local inputs when they contain enough evidence. Keep originals for verification. A changed label might need only a small crop. A typography review, timing check or color decision may require the entire source.
+**If you upload 10 GB of web or app prototype screenshots for review each month, lossless copies could save about 2 GB** on a workload like our sample. Actual savings depend on the images and how your client transfers them.
+
+[中文说明](README.md) · [Estimated savings](#estimated-upload-savings) · [Install](#install) · [Verify](#reproducible-example) · [MIT license](LICENSE)
+
+## Estimated upload savings
+
+Use the row closest to your work. Each estimate starts with **1 GB of uploads for that specific kind of image**. Here 1 GB equals 1,000 MB.
+
+| Review task | Estimated data saved | Estimated upload remaining |
+| --- | ---: | ---: |
+| Repeated web or app prototype screenshots using lossless copies | **200 MB** | 800 MB |
+| A mix of screenshots and reference images, converting only when lossless copies help | **86 MB** | 914 MB |
+| Native-size crops already in use, with fully opaque crops stored more compactly | **60 MB** | 940 MB |
+
+For example, suppose your monthly data usage is 50 GB, including 5 GB of prototype screenshot uploads. The first row suggests a saving of **about 1 GB**, bringing the monthly total to **about 49 GB** if other usage stays the same.
+
+> We compared image sizes locally, assuming each original would otherwise be uploaded once in full and upload volume would change in the same proportion. Prototype screenshots were part of the mixed sample. Crops were tested separately. Do not add the rows together. Client compression, caching or a need to revisit originals can reduce savings to zero. These estimates have not been verified against a provider bill.
 
 **Quality comes first.** Skip any optimization that might compromise accuracy, slow down useful work or hide relevant context. The skill leaves the model, reasoning effort, service tier, independent review, tests and network settings alone.
+
+## What the skill covers
+
+| Task | How it can save data | What to verify |
+| --- | --- | --- |
+| Web and app prototypes | Compare full layouts locally and inspect changed regions at native size | Responsive layout, click and keyboard behavior |
+| Illustration and reference images | Reuse duplicates, navigate with numbered sheets and use lossless copies when suitable | Original colors, brushwork, text and transparency |
+| Video review | Find segments with local frame samples | Continuous motion, brief glitches, sound, lip sync and pacing |
+| Blender | Read dimensions, positions and mesh counts directly | Silhouettes from multiple angles, topology, materials, lighting, animation and final renders |
+| Computer Use | Check text and state without repeatedly capturing unchanged screens | Refresh evidence after changes and verify layout, occlusion and interactions |
+| CLI, MCP and long logs | Request relevant fields, check full results locally and fold repeated lines | All relevant pages, exceptions, order, counts and exit status |
+| Code, scripts and drafts | Locate edits against the correct reviewed version | Dependencies, character motivation, continuity and tests |
+| Long tasks and independent review | Share accessible file locations and verified findings | Keep original evidence and context available to reviewers |
+
+For other tasks, estimate savings from the transfers you actually avoid. If Blender dimension queries replace 20 screenshot uploads of 2 MB each, that avoids roughly **40 MB** before accounting for the query responses. Keep the screenshots when the task calls for visual judgment.
 
 ## When to skip extra processing
 
@@ -111,35 +142,31 @@ python scripts/repeats.py build.log
 
 ## Reproducible example
 
-Run from the repository root with synthetic inputs.
+To check your own savings, compare similar tasks with and without the skill. Hold the source materials, model, reasoning level and acceptance criteria steady. Compare outcomes, missed defects, rework and elapsed time first. Then compare **uploaded data** before and after each task using the same meter. Allow for background sync and delayed accounting.
+
+### How we estimated the savings
+
+Our mixed sample covered 958 image views, including 452 prototype views. We kept originals unless the copies passed a pixel-by-pixel check and were at least 10% smaller. Total image sizes fell by about 8.6% in the mixed sample and 20.2% in the prototype subset. A separate test of 418 native-size crops reduced their combined size by 6.0%, although some individual crops grew. We applied these proportions to 1 GB of uploads and rounded the results.
+
+<details>
+<summary>Run local checks for pixel fidelity, complete logs and revision replay</summary>
+
+The repository provides synthetic fixtures to verify behavior. The images used for the upload estimates are not included.
 
 ~~~sh
 python examples/demo.py
+python examples/quality_check.py
+python examples/limits.py
 python -B -m unittest discover -s tests -v
 ~~~
 
-A Python 3.13 and Pillow 12.3 run measured 77,857 bytes for two 2400 × 1440 screenshots with a single added dot. The pair of native-size crops used 3,022 bytes. A 260,026-byte sample log yielded 126 bytes around the only error. Output sizes vary by encoder. A widespread UI change can make crops as large as the originals.
+- Image tests include an added dot and two distant edits. The checks reconstruct the new image from the previous version and changed regions, including color under transparent pixels.
+- The log example inserts a single warning among 20,000 repeated lines and verifies complete replay in order. A separate test uses the original for 200 distinct lines. Repeating each line twice reduces the local output by about 26%.
+- A text example replays two edits in 4,000 lines against the correct reviewed version. Reading the baseline, dependencies and relevant passages still has a cost.
 
-These are **local file and text sizes**. The scripts cannot measure uploads, change how a client sends history or determine provider charges. To compare real usage, hold the model, reasoning level and network conditions steady on similar tasks. Verify work quality, missed defects and time first, then compare the same network or provider counters. Allow for background activity and delayed accounting.
+</details>
 
-### Replay checks
-
-Run `python examples/quality_check.py` to verify reconstruction and measure elapsed time including process startup. One synthetic run produced the following local byte counts.
-
-| Sample | Baseline bytes | Review bytes | Check |
-| --- | ---: | ---: | --- |
-| Two distant changes in a 2400 × 1440 UI | One before/after region pair, 110,410 | Separate pairs, 9,960 | Reconstructed every pixel |
-| Full screenshot | PNG 55,899 | WebP 8,374 | Verified every decoded RGBA channel |
-| 20,000 repeated lines with a warning and a final message | 140,021 | 102 | Restored every byte |
-| Two edits in 4,000 lines | New version 100,002 | 843 including fingerprints | Replayed the changes on the known baseline byte for byte |
-
-Treat these as separate examples. Pixel or byte equality cannot guarantee identical reasoning outcomes or zero processing cost. Performance depends on the task and machine.
-
-### When the savings disappear
-
-The high-repetition example repeats one line 20,000 times. The revision example changes only two of 4,000 lines. The comparison excludes the initial baseline, follow-up reads and transport overhead.
-
-Run `python examples/limits.py` for counterexamples. A log with 200 unique lines falls back. Pairs of identical lines reduce 3,400 bytes to 2,527 bytes, about 26%. Changing timestamps prevent exact matches.
+### When to read the originals
 
 Two settings files both change a timeout from 30 to 60. The hunks are identical, their fingerprints differ and only the originals show whether the units are seconds or milliseconds. The video test also shows that four evenly spaced samples can all miss a single white flash in 20 frames.
 
