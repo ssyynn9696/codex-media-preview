@@ -9,7 +9,9 @@ import math
 import sys
 from pathlib import Path
 
-from measure import duplicate_map, local_file
+from local_inputs import ensure_unchanged, local_file, snapshot
+from lossless import png_layout
+from measure import duplicate_map
 
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageOps
@@ -21,9 +23,19 @@ FORMATS = ("JPEG", "PNG", "WEBP", "BMP", "GIF")
 VIDEO = (".mp4", ".mkv", ".mov", ".webm")
 MAX_REGIONS = 6
 Box = tuple[int, int, int, int]
+DISPLAY_WARNING = "Display metadata or color conversion may affect appearance. Check the originals in a suitable viewer."
+SIZE_WARNING = "No byte saving over the distinct source files."
 
 
-def read_image(path: Path) -> Image.Image:
+def prefer_originals(info: dict, reason: str) -> None:
+    info["prefer_originals"] = True
+    reasons = info.setdefault("review_reasons", [])
+    if reason not in reasons:
+        reasons.append(reason)
+
+
+def read_image(path: Path) -> tuple[Image.Image, bool]:
+    """Return oriented pixels and whether conversion could lose display information."""
     with Image.open(path, formats=FORMATS) as source:
         if source.width * source.height > MAX_PIXELS:
             raise ValueError("Over 40 MP. Inspect the original with a suitable local viewer.")
@@ -31,13 +43,18 @@ def read_image(path: Path) -> Image.Image:
             raise ValueError("Animated image. Inspect its sequence in a local animation viewer.")
         if source.mode not in ("1", "L", "LA", "P", "RGB", "RGBA", "RGBX", "CMYK"):
             raise ValueError("Unsupported pixel mode. Use the original for precision review.")
-        # Pillow can silently decode 16-bit truecolor PNGs to 8 bits.
         if source.format == "PNG":
-            with path.open("rb") as stream:
-                if stream.read(25)[24] > 8:
-                    raise ValueError("High bit-depth PNG. Use the original for precision review.")
-        source.load()
-        return ImageOps.exif_transpose(source)
+            depth, display_risk = png_layout(path)
+            # Pillow can silently decode 16-bit truecolor PNGs to 8 bits.
+            if depth > 8:
+                raise ValueError("High bit-depth PNG. Use the original for precision review.")
+        else:
+            source.load()
+            density = source.info.get("jfif_density", source.info.get("dpi", (1, 1)))
+            display_risk = source.mode == "CMYK" or density[0] != density[1] or any(
+                key in source.info for key in ("icc_profile", "exif", "xmp", "gamma", "srgb", "chromaticity")
+            )
+        return ImageOps.exif_transpose(source), display_risk
 
 
 def detail_pixels(image: Image.Image) -> Image.Image:
@@ -99,13 +116,13 @@ def save_review(image: Image.Image, out: Path, *, detail: bool) -> dict:
     return {"file": str(path), "bytes": len(data), "size": image.size, "reused": reused}
 
 
-def overview(args: argparse.Namespace, paths: list[Path]) -> dict:
+def overview(args: argparse.Namespace, paths: list[Path], sizes: list[int]) -> dict:
     edge = args.edge
     if not 256 <= edge <= 2048:
         raise ValueError("Choose a preview edge between 256 and 2048.")
     tiles = []
-    sizes = [p.stat().st_size for p in paths]
-    info = {"review": "overview only", "source_bytes": sum(sizes)}
+    info = {"review": "overview only", "lossy": True, "source_bytes": sum(sizes)}
+    unique_bytes = info["source_bytes"]
     if args.mode == "video":
         from video_frames import sample_video
 
@@ -117,7 +134,8 @@ def overview(args: argparse.Namespace, paths: list[Path]) -> dict:
         frames = sample_video(paths[0], args.frames, sample_edge)
         info["requested_seconds"] = [round(t, 4) for t, _ in frames]
         tiles = [(f"#{i}", thumbnail(img, sample_edge)) for i, (_, img) in enumerate(frames, 1)]
-        info["limitations"] = "Sparse visual samples only. Check motion and audio separately."
+        info["limitations"] = ("Sparse JPEG samples for navigation only. Timing is approximate. "
+                               "Check continuous footage, audio and other video streams separately.")
     else:
         if len(paths) > 12:
             raise ValueError("Split the inputs into batches of up to 12 images.")
@@ -125,16 +143,21 @@ def overview(args: argparse.Namespace, paths: list[Path]) -> dict:
         for i, path in enumerate(paths, 1):
             if i in duplicates:
                 continue
-            image = read_image(path)
+            image, display_risk = read_image(path)
+            if display_risk:
+                prefer_originals(info, DISPLAY_WARNING)
             tiles.append((f"#{i}", thumbnail(image, edge)))
             image.close()
         info["duplicate_of"] = duplicates
-        info["limitations"] = "Lossy overview on gray. Check fine detail and color on originals."
+        if duplicates:
+            unique_bytes = sum(size for i, size in enumerate(sizes, 1) if i not in duplicates)
+            info["unique_source_bytes"] = unique_bytes
+        info["limitations"] = ("JPEG on gray can hide small changes, transparency and color differences. "
+                               "Matching previews do not establish matching originals.")
     info["preview"] = save_review(contact_sheet(tiles, edge), args.out, detail=False)
-    if args.mode == "images" and info["preview"]["bytes"] >= sum(
-        size for i, size in enumerate(sizes, 1) if i not in duplicates
-    ):
-        info["prefer_originals"] = True
+    info["review_bytes"] = info["preview"]["bytes"]
+    if info["review_bytes"] >= unique_bytes:
+        prefer_originals(info, SIZE_WARNING)
     return info
 
 
@@ -192,13 +215,21 @@ def find_regions(delta: Image.Image, bounds: Box, pad: int) -> tuple[list[Box], 
     return sorted(groups, key=lambda box: (box[1], box[0])), None
 
 
-def details(args: argparse.Namespace, paths: list[Path]) -> dict:
-    images = [detail_pixels(read_image(p)) for p in paths]
+def details(args: argparse.Namespace, paths: list[Path], sizes: list[int]) -> dict:
+    info = {"review": "oriented 8-bit RGBA pixels only", "source_bytes": sum(sizes), "review_bytes": 0}
+    images = []
+    for path in paths:
+        image, display_risk = read_image(path)
+        if display_risk:
+            prefer_originals(info, DISPLAY_WARNING)
+        images.append(detail_pixels(image))
+        image.close()
     w, h = images[0].size
-    info = {"review": "oriented 8-bit RGBA pixels only", "source_size": (w, h)}
+    info["source_size"] = (w, h)
 
     def render(crop: Box) -> dict:
         crops = [save_review(im.crop(crop), args.out, detail=True) for im in images]
+        info["review_bytes"] += sum(c["bytes"] for c in crops)
         return {"crop_box": crop, "crops": crops}
 
     if args.mode == "diff":
@@ -212,12 +243,17 @@ def details(args: argparse.Namespace, paths: list[Path]) -> dict:
         info["changed_box"] = bounds
         if bounds is None:
             if args.regions:
-                info.update(strategy="unchanged", regions=[])
+                info.update(strategy="inspect_originals" if info.get("prefer_originals") else "unchanged", regions=[])
             info["note"] = "No decoded pixel change. Metadata, color profiles and behavior were not compared."
             return info
         if args.regions:
             groups, reason = find_regions(delta, bounds, args.pad)
             delta.close()
+            if (args.skip_full_frame and len(groups) == 1
+                    and padded(groups[0], (w, h), args.pad) == (0, 0, w, h)):
+                prefer_originals(info, "The pair would cover both full images. Skipped encoding.")
+                info.update(strategy="inspect_originals", regions=[])
+                return info
             info["strategy"] = "single" if reason else "regions"
             if reason:
                 info["fallback_reason"] = reason
@@ -233,12 +269,12 @@ def details(args: argparse.Namespace, paths: list[Path]) -> dict:
         if min(width, height) <= 0 or min(x, y) < 0 or x+width > w or y+height > h:
             raise ValueError("Crop must be positive and inside the displayed image.")
         info.update(render((x, y, x+width, y+height)))
-    if args.mode == "diff" and args.regions:
-        info["source_bytes"] = sum(p.stat().st_size for p in paths)
-        info["review_bytes"] = sum(c["bytes"] for region in info["regions"] for c in region["crops"])
-        if info["review_bytes"] >= info["source_bytes"]:
-            info["prefer_originals"] = True
-    info["note"] = "If labels or layout are cut off, expand --pad or check the original. PNG crops omit profiles and metadata. Use originals for color-critical checks."
+    if info["review_bytes"] >= info["source_bytes"]:
+        prefer_originals(info, SIZE_WARNING)
+    info["note"] = ("Use originals for context and color. PNG crops omit profiles and metadata. "
+                    "RGB changes under zero alpha may be invisible.")
+    if args.mode == "diff":
+        info["note"] += " Increase --pad if labels are cut off."
     return info
 
 
@@ -258,19 +294,26 @@ def main() -> int:
     diff.add_argument("--pad", type=int, default=96, help="Context in pixels on each side (default 96)")
     diff.add_argument("--regions", action="store_true",
                       help=f"Use up to {MAX_REGIONS} before/after pairs if this at least halves the padded area")
+    diff.add_argument("--skip-full-frame", action="store_true",
+                      help="Use --regions and skip writing copies if the final pair covers both full images")
     for sub in (images, video, crop, diff):
         sub.add_argument("--out", type=Path, required=True, help="Local scratch directory")
     for sub, default in ((images, 1024), (video, 1440)):
         sub.add_argument("--edge", type=int, default=default)
     args = parser.parse_args()
+    if args.mode == "diff" and args.skip_full_frame:
+        args.regions = True
     try:
         if str(args.out).startswith(("//", "\\\\")) or args.out.resolve().as_posix().startswith("//"):
             raise ValueError("Choose a local output directory.")
         paths = [local_file(p) for p in args.files]
+        before = snapshot(paths)
         work = overview if args.mode in ("images", "video") else details
-        print(json.dumps(work(args, paths)))
+        result = work(args, paths, [item.st_size for item in before])
+        ensure_unchanged(paths, before)
+        print(json.dumps(result))
         return 0
-    except (ValueError, OSError, Image.DecompressionBombError, SyntaxError, RuntimeError) as exc:
+    except (ValueError, OSError, Image.DecompressionBombError, SyntaxError, RuntimeError, TypeError) as exc:
         print(f"Cannot prepare preview: {exc}", file=sys.stderr)
         return 2
 

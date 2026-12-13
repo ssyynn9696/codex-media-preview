@@ -5,9 +5,10 @@ import argparse
 import hashlib
 import io
 import json
+import zlib
 from pathlib import Path
 
-from measure import local_file
+from local_inputs import SourceChanged, ensure_unchanged, local_file, snapshot
 
 try:
     from PIL import Image, ImageChops, features
@@ -19,29 +20,78 @@ def original(reason: str) -> dict:
     return {"use_original": True, "reason": reason}
 
 
-def plain_png(path: Path) -> bool:
-    """Exclude animation, profiles, orientation and unfamiliar rendering metadata."""
+def png_layout(path: Path) -> tuple[int, bool]:
+    """Read bit depth and flag possible display metadata, even chunks Pillow ignores."""
+    invalid = "Incomplete or invalid PNG layout. Inspect the original."
     with path.open("rb") as source:
-        if source.read(8) != b"\x89PNG\r\n\x1a\n":
-            return False
-        while head := source.read(8):
+        header = source.read(33)
+        if len(header) != 33 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR":
+            raise ValueError(invalid)
+        if zlib.crc32(header[12:29]) != int.from_bytes(header[29:33], "big"):
+            raise ValueError(invalid)
+        depth, color = header[24:26]
+        display_metadata = False
+        seen_data = False
+        while len(head := source.read(8)) == 8:
             size, kind = int.from_bytes(head[:4], "big"), head[4:]
             if kind == b"IEND":
-                return True
-            if kind not in (b"IHDR", b"PLTE", b"IDAT", b"tRNS", b"pHYs", b"tEXt", b"iTXt", b"zTXt"):
-                return False
+                # The empty IEND has a fixed four-byte CRC. Require EOF after it.
+                if not seen_data or size or source.read(5) != b"\xae\x42\x60\x82":
+                    raise ValueError(invalid)
+                return depth, display_metadata
             if kind == b"IHDR":
-                if size != 13 or source.read(9)[-1:] != b"\x08":
-                    return False
-                size -= 9
-            source.seek(size + 4, 1)
-    return False
+                raise ValueError(invalid)
+            if kind in (b"acTL", b"fcTL", b"fdAT"):
+                raise ValueError("Animation data. Inspect the original sequence.")
+            # Some decoders return pixels even with a bad IDAT checksum. Bound
+            # memory while checking all chunks, including trailing metadata.
+            first = source.read(min(262144, size))
+            checksum = zlib.crc32(first, zlib.crc32(kind))
+            remaining = size - len(first)
+            while remaining:
+                piece = source.read(min(262144, remaining))
+                if not piece:
+                    raise ValueError(invalid)
+                checksum = zlib.crc32(piece, checksum)
+                remaining -= len(piece)
+            if source.read(4) != checksum.to_bytes(4, "big"):
+                raise ValueError(invalid)
+            if kind == b"IDAT":
+                seen_data = True
+            elif kind == b"tRNS" and color == 0 and depth < 8:
+                # Low-bit grayscale samples can be expanded to 8 bits while the
+                # transparency key is still in its original, smaller range.
+                raise ValueError("Low-bit grayscale transparency. Inspect the original.")
+            elif kind == b"pHYs":
+                if size != 9:
+                    raise ValueError(invalid)
+                display_metadata |= first[:4] != first[4:8]
+            elif kind in (b"tEXt", b"iTXt", b"zTXt"):
+                # The uncompressed keyword can identify XMP / raw EXIF even
+                # when a PNG has no eXIf chunk. Ordinary comments are harmless.
+                key = first[:80].partition(b"\0")[0].lower()
+                display_metadata |= key.startswith(
+                    (b"raw profile type ", b"xml:com.adobe.xmp", b"xmp", b"exif", b"icc")
+                )
+            elif kind not in (b"PLTE", b"tRNS", b"tIME"):
+                # Includes gAMA, cHRM, sRGB, iCCP, cICP and unfamiliar chunks.
+                display_metadata = True
+    raise ValueError(invalid)
+
+
+def plain_png(path: Path) -> bool:
+    try:
+        depth, display_metadata = png_layout(path)
+    except ValueError:
+        return False
+    return depth == 8 and not display_metadata
 
 
 def make_copy(source: Path, out: Path) -> dict:
     """Use only for pixel review in a viewer that accepts WebP."""
-    initial = source.stat()
-    if not 32768 <= initial.st_size <= 64 * 1024 * 1024:
+    before = snapshot([source])
+    size = before[0].st_size
+    if not 32768 <= size <= 64 * 1024 * 1024:
         return original("Skip small inputs and expensive conversions.")
     if not features.check("webp") or not plain_png(source):
         return original("Requires a plain 8-bit static PNG and lossless WebP support.")
@@ -53,7 +103,7 @@ def make_copy(source: Path, out: Path) -> dict:
     buffer = io.BytesIO()
     pixels.save(buffer, format="WEBP", lossless=True, exact=True, method=1)
     data = buffer.getvalue()
-    if len(data) > initial.st_size * 0.9:
+    if len(data) > size * 0.9:
         return original("Less than 10% smaller. No copy written.")
     with Image.open(io.BytesIO(data), formats=["WEBP"]) as check:
         if check.size != pixels.size:
@@ -61,9 +111,10 @@ def make_copy(source: Path, out: Path) -> dict:
         delta = ImageChops.difference(pixels, check.convert("RGBA"))
         if delta.getbbox(alpha_only=False) is not None:
             return original("Decoded pixels differ.")
-    final = source.stat()
-    if (initial.st_size, initial.st_mtime_ns, initial.st_ino) != (final.st_size, final.st_mtime_ns, final.st_ino):
-        return original("Source changed during review.")
+    try:
+        ensure_unchanged([source], before)
+    except SourceChanged as exc:
+        return original(str(exc))
     dest = out / ("pixels-" + hashlib.sha256(data).hexdigest()[:24] + ".webp")
     out.mkdir(parents=True, exist_ok=True)
     try:
@@ -72,7 +123,7 @@ def make_copy(source: Path, out: Path) -> dict:
     except FileExistsError:
         if dest.is_symlink() or not dest.is_file() or dest.stat().st_size != len(data) or dest.read_bytes() != data:
             return original("Output conflict. Choose a different scratch directory.")
-    return {"use_original": False, "source_bytes": initial.st_size, "review_bytes": len(data),
+    return {"use_original": False, "source_bytes": size, "review_bytes": len(data),
             "file": str(dest), "size": pixels.size, "verified": "All decoded 8-bit RGBA pixels. Metadata omitted."}
 
 
@@ -85,7 +136,7 @@ def main():
         if args.out.as_posix().startswith("//") or args.out.resolve().as_posix().startswith("//"):
             raise ValueError("Choose a local output directory.")
         result = make_copy(local_file(args.file), args.out)
-    except (OSError, ValueError, RuntimeError, SyntaxError, Image.DecompressionBombError):
+    except (OSError, ValueError, RuntimeError, SyntaxError, TypeError, Image.DecompressionBombError):
         result = original("Cannot verify a local review copy. Inspect the original or check the path.")
     print(json.dumps(result))
 

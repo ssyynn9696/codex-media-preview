@@ -39,25 +39,35 @@ def _run(tool: str, args: list[str]) -> bytes:
 
 def _probe(options: list[str], path: Path) -> tuple[float, float]:
     data = _run("ffprobe", [
-        *options, "-select_streams", "V:0", "-show_entries",
-        "stream=duration,width,height,avg_frame_rate:format=duration",
+        *options, "-select_streams", "V", "-show_entries",
+        "stream=duration,width,height,avg_frame_rate,r_frame_rate,color_transfer:format=duration",
         "-of", "json", "-i", str(path),
     ])
     try:
         info = json.loads(data)
-        stream = info["streams"][0]
+        streams = info["streams"]
+        stream = streams[0]
         duration = float(stream.get("duration") or info["format"]["duration"])
         width, height = stream["width"], stream["height"]
     except (ValueError, TypeError, KeyError, IndexError):
         raise ValueError("Use a file with a video stream and a known duration.") from None
+    if len(streams) != 1:
+        raise ValueError("Multiple video streams. Inspect the intended tracks in the original.")
+    if stream.get("color_transfer") in {"smpte2084", "arib-std-b67", "smpte428"}:
+        raise ValueError("HDR or cinema transfer. Review the original in a compatible viewer.")
     if not math.isfinite(duration) or duration <= 0 or min(width, height) < 1:
         raise ValueError(_INVALID)
     if width * height > _MAX_PIXELS:
         raise ValueError("Video exceeds the 8K pixel limit. Use a smaller copy.")
     try:
         fps = float(Fraction(stream.get("avg_frame_rate", "0")))
-    except (ValueError, ZeroDivisionError):
-        fps = 0.0
+        nominal = float(Fraction(stream.get("r_frame_rate", "0")))
+    except (ValueError, TypeError, OverflowError, ZeroDivisionError):
+        fps = nominal = 0.0
+    # A seek during a held frame may land on a much later scene. Matching
+    # rates alone cannot prove fixed cadence, so bound each seek below too.
+    if fps <= 0 or nominal <= 0 or not math.isclose(fps, nominal, rel_tol=0.01):
+        raise ValueError("Uncertain or variable frame timing. Review continuous original footage.")
     return duration, fps
 
 
@@ -94,15 +104,15 @@ def sample_video(path: Path, count: int, max_edge: int) -> list[tuple[float, Ima
     for index in range(count):
         seconds = duration * (index + 0.5) / count
         # Seeking between frames can skip the last frame of very short clips.
-        seek = math.floor(seconds * fps) / fps if fps > 0 else seconds
+        seek = math.floor(seconds * fps) / fps
         data = _run("ffmpeg", [
-            "-nostdin", *options, "-ss", f"{seek:.6f}", "-i", str(path),
-            "-map", "0:V:0", "-frames:v", "1", "-vf", scale, "-threads", "1",
+            "-nostdin", "-xerror", *options, "-ss", f"{seek:.6f}", "-i", str(path),
+            "-map", "0:V:0", "-t", f"{1.5 / fps:.6f}", "-frames:v", "1", "-vf", scale, "-threads", "1",
             "-c:v", "ppm", "-f", "image2pipe", "pipe:1",
         ])
         try:
             with Image.open(BytesIO(data), formats=["PPM"]) as frame:
                 frames.append((seconds, frame.convert("RGB")))
         except OSError:
-            raise ValueError("Cannot read a sampled frame. Try a shorter clip.") from None
+            raise ValueError("No usable frame near the requested time. Review original footage.") from None
     return frames

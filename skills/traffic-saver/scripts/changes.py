@@ -3,32 +3,26 @@
 
 import argparse
 from difflib import SequenceMatcher
-from pathlib import Path
+from hashlib import sha256
+from os.path import samestat
 import re
 import sys
+
+from local_inputs import SourceChanged, ensure_unchanged, local_file, snapshot
 
 
 MAX_INPUT = 2 * 1024 * 1024
 MAX_LINES = 100_000
-CHECK = b"[changes] Use only with a reviewed BEFORE. Read originals for wider context.\n"
 
 
 class UseOriginals(Exception):
     """Skip the entire preview when a safe, smaller comparison is unavailable."""
 
 
-def local_file(name):
-    if name.startswith(("//", "\\\\")) or "://" in name:
-        raise ValueError
-    path = Path(name)
-    if path.as_posix().startswith("//") or path.resolve().as_posix().startswith("//") or not path.is_file():
-        raise ValueError
-    return path
-
-
-def signature(path):
-    info = path.stat()
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+def sha256_arg(value):
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        raise argparse.ArgumentTypeError("expected 64 hexadecimal SHA-256 digits")
+    return value.lower()
 
 
 def read_lines(path):
@@ -46,7 +40,7 @@ def read_lines(path):
     endings = raw.count(b"\r") + raw.count(b"\n") - raw.count(b"\r\n")
     if endings + int(bool(raw) and not raw.endswith((b"\n", b"\r"))) > MAX_LINES:
         raise UseOriginals("input exceeds 100000 lines")
-    return raw.splitlines(keepends=True), len(raw)
+    return raw.splitlines(keepends=True), len(raw), sha256(raw).hexdigest()
 
 
 class BoundedMatcher(SequenceMatcher):
@@ -93,23 +87,43 @@ def hunks(before, after, context):
                     yield "+" + repr(line.decode()) + "\n"
 
 
-def compare(before, after, context, budget):
-    if before.samefile(after):
+def compare(before, after, context, budget, before_sha256=None):
+    paths = [before, after]
+    initial = snapshot(paths)
+    if samestat(*initial):
         raise UseOriginals("select two distinct snapshots")
-    initial = signature(before), signature(after)
-    a, _ = read_lines(before)
-    b, size = read_lines(after)
-    if initial != (signature(before), signature(after)):
-        raise UseOriginals("input changed during comparison")
+    a, _, old_hash = read_lines(before)
+    if before_sha256 is not None and old_hash != before_sha256:
+        raise UseOriginals("BEFORE SHA-256 mismatch, reread the correct baseline")
+    b, size, new_hash = read_lines(after)
     if a == b:
+        ensure_unchanged(paths, initial)
         return b"[identical]\n"
-    result = bytearray(CHECK)
-    for row in hunks(a, b, context):
-        result.extend(row.encode())
-        if len(result) > budget:
+
+    def check_size(length):
+        if length > budget:
             raise UseOriginals("complete changes exceed byte budget")
-        if len(result) >= size:
+        if length >= size:
             raise UseOriginals("changes would not be smaller than AFTER")
+
+    body = bytearray()
+    count, omitted = 0, len(a)
+    for row in hunks(a, b, context):
+        if row.startswith("@@"):
+            count += 1
+        elif row.startswith((" ", "-")):
+            omitted -= 1  # Every displayed BEFORE line, including deletions.
+        body.extend(row.encode())
+        check_size(len(body))
+    check = "matched" if before_sha256 is not None else "unchecked"
+    header = (
+        f"[changes] before_check={check} hunks={count} unchanged_lines_omitted={omitted}\n"
+        f"before_sha256={old_hash}\nafter_sha256={new_hash}\n"
+        "Use only with reviewed BEFORE in context. Reread originals for dependencies and continuity.\n"
+    ).encode()
+    check_size(len(header) + len(body))
+    result = header + body
+    ensure_unchanged(paths, initial)
     return result
 
 
@@ -121,14 +135,17 @@ def main():
     )
     parser.add_argument("before", metavar="BEFORE")
     parser.add_argument("after", metavar="AFTER")
+    parser.add_argument("--before-sha256", metavar="HEX", type=sha256_arg,
+                        help="require the SHA-256 recorded when BEFORE was reviewed")
     parser.add_argument("--context", type=int, default=3, help="lines around each change")
     parser.add_argument("--max-bytes", type=int, default=8192, help="total UTF-8 bytes (minimum 128)")
     args = parser.parse_args()
     if args.context < 0 or args.max_bytes < 128:
         parser.error("use nonnegative --context and --max-bytes >= 128")
     try:
-        result = compare(local_file(args.before), local_file(args.after), args.context, args.max_bytes)
-    except UseOriginals as reason:
+        result = compare(local_file(args.before), local_file(args.after), args.context, args.max_bytes,
+                         args.before_sha256)
+    except (UseOriginals, SourceChanged) as reason:
         sys.stdout.buffer.write(f"[use originals: {reason}]\n".encode())
         return 1
     except (OSError, ValueError, RuntimeError):

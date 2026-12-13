@@ -10,6 +10,15 @@ Review visual changes and long logs using small local inputs when they contain e
 
 Use the original for small files, a first reading, uncertain benefits or time-sensitive work. Pick one appropriate helper when useful. A single edit to a story can change a character’s motivation, so read the relevant scenes in full. Check callers, dependencies and tests during code review. For tables, check all relevant rows locally and surface counts and exceptions. Use page text for structure and actual visual checks for layout.
 
+### Protect context and memory
+
+The helpers leave chat history and persistent memory alone. A locally reversible encoding can still hide what a reviewer needs to see.
+
+1. Check current instructions, exceptions, earlier decisions and open questions. Keep the role and order of each occurrence even when files match.
+2. After a handoff, compaction or conflicting summary, reopen the relevant sources and dependencies. Give independent reviewers the original evidence and requirements. Flag unavailable evidence.
+3. Use stable inputs. File identity, size and timestamp checks detect many changes during a read. They cannot lock files or detect every edit. Use a finished interval or a stable copy of a growing log.
+4. Check for truncated responses. A visible `complete=true` is insufficient if the rest of the JSON is missing. Verify conclusions against current sources.
+
 ## Install
 
 Download the repository and copy the [traffic-saver directory](skills/traffic-saver) with all its contents to **one** of these locations. Check for an existing installation before copying.
@@ -60,26 +69,27 @@ python scripts/measure.py A.png B.png --compare .traffic-review/REPLACE_WITH_PRE
 
 | Tool | Output and limits |
 | --- | --- |
-| measure | SHA-256 duplicates by 1-based position. A negative difference means the review files are larger. |
+| measure | SHA-256 duplicates by 1-based position. Unequal sizes skip hashing unless you request all fingerprints in input order with `--sha256`. Negative differences mean larger review files. |
 | images | A single JPEG or numbered sheet on gray. Up to 12 files, with exact duplicate bytes skipped. The overview edge accepts 256 to 2048 px. Small images stay small. Use another viewer for images over 40 MP, animated images and high-bit-depth PNGs. |
 | diff | Two native-size PNG crops around changed pixels. Increase padding if the surrounding labels are missing. The full change box uses exclusive right and bottom coordinates. An empty box confirms equal decoded 8-bit RGBA pixels only. Verify color management, accessibility and interactions independently. |
 | crop | X, Y, width and height in EXIF-oriented pixels. Review PNGs omit profiles and metadata. Use originals for color-critical review. |
-| video | Local MP4, MOV, MKV or WebM with 1 to 12 visual samples. Times are requested interval midpoints. Check original motion, brief defects and audio separately. Maximum input pixel count is 8192 × 4320. Each subprocess has a 15-second timeout. |
+| video | Local MP4, MOV, MKV or WebM with 1 to 12 visual samples. Detected multiple video tracks, uncertain rates or PQ/HLG signals require original review. Rate checks cannot detect every variable-rate source. Times are requested interval midpoints. Check original motion, brief defects and audio separately. Maximum input pixel count is 8192 × 4320. Each subprocess has a 15-second timeout. |
 | excerpt | Numbered UTF-8 text. Default head and tail are 12 and 20 lines. Repeated literal matches use case-insensitive OR with two lines of context by default. Output defaults to 8192 bytes and each line gets up to a quarter. Dots mark omissions. The clipped count covers shortened lines shown. Expand the review when needed. Search terms can miss domain-specific or translated warnings. |
 
 ### Optional exact comparisons
 
 ~~~sh
 python scripts/lossless.py screen.png --out .traffic-review
-python scripts/preview.py diff before.png after.png --regions --out .traffic-review
+python scripts/preview.py diff before.png after.png --skip-full-frame --out .traffic-review
 python scripts/changes.py before.txt after.txt --context 3
 python scripts/repeats.py build.log
 ~~~
 
 - **Full-size review.** For plain static 8-bit PNGs between 32 KiB and 64 MiB, up to 16 million pixels, verify every decoded RGBA pixel after lossless WebP encoding. Skip if the viewer lacks support, the copy would save less than 10%, or the input carries color profiles or orientation data. Review copies omit metadata. Honor `use_original` and check originals for color, edits and delivery.
-- **Distant screenshot changes.** Review every before/after pair. The helper checks all pixels, pads by 96 pixels and splits into at most six regions only if their combined area is at most half the single crop area. Expand context when needed. If `prefer_originals` is true, the source files are no larger.
-- **Revisions.** Compare two stable UTF-8 snapshots up to 2 MiB and 100,000 lines each. Use only with a previously reviewed baseline. Quoted hunks preserve whitespace and line endings. Exit 1 means use originals. Exit 2 indicates unavailable files or invalid arguments. These hunks are for review, not for Git patch application.
-- **Repeated logs.** Only identical adjacent UTF-8 lines are folded. When `complete` is true, expand each `[count, line]` in order to restore every byte. Add `--numbered` for `[first line, count, line]` with 1-based positions. When incomplete, inspect the source. Both text helpers default to 8192 output bytes, adjustable with `--max-bytes`. The separate excerpt tool reports `omitted_hits` when the output budget hides matching lines.
+- **Distant screenshot changes.** Review every pair. The `--regions` option checks all pixels, pads by 96 pixels and splits into at most six regions if their combined area is at most half the single crop area. A `single` strategy combines all changes. The skill uses `--skip-full-frame` to enable regions and avoid writing redundant full-size pairs. Honor `prefer_originals` and read `review_reasons` for size or display risks. Image and video overviews are marked `lossy`.
+- **Revisions.** Compare two previously identified UTF-8 snapshots up to 2 MiB and 100,000 lines each. Quoted hunks preserve whitespace and line endings. The header shows both fingerprints, the hunk count and omitted unchanged lines. Provide the 64-digit SHA-256 recorded at review with `--before-sha256 HEX`. A mismatch rejects the entire comparison. An `unchecked` baseline had no prior fingerprint. A `matched` baseline confirms bytes alone. Hashing an unverified candidate twice cannot establish prior review. Exit 1 means use originals. Exit 2 indicates invalid arguments or unavailable inputs. Avoid applying this output as a Git patch.
+- **Repeated logs.** Only identical adjacent UTF-8 lines are folded. With intact JSON and `complete=true`, expand each `[count, line]` in order to restore every byte. Add `--numbered` for `[first line, count, line]` with 1-based positions. Otherwise inspect the source. Both text helpers default to 8192 output bytes, adjustable with `--max-bytes`.
+- **Excerpts.** The helper escapes backslashes and nonprintable characters. It counts matching lines. Look for `omitted_hits`, `omitted_context` (missing neighboring nonmatches) and `clipped_hits` (shortened matching lines that may hide additional terms). Check the underlying task status and original evidence.
 
 ## Reproducible example
 
@@ -103,7 +113,7 @@ Run `python examples/quality_check.py` to verify reconstruction and measure elap
 | Two distant changes in a 2400 × 1440 UI | One before/after region pair, 110,410 | Separate pairs, 9,960 | Reconstructed every pixel |
 | Full screenshot | PNG 55,899 | WebP 8,374 | Verified every decoded RGBA channel |
 | 20,000 repeated lines with a warning and a final message | 140,021 | 102 | Restored every byte |
-| Two edits in 4,000 lines | New version 100,002 | 601 | Replayed the changes on the known baseline byte for byte |
+| Two edits in 4,000 lines | New version 100,002 | 843 including fingerprints | Replayed the changes on the known baseline byte for byte |
 
 Treat these as separate examples. Pixel or byte equality cannot guarantee identical reasoning outcomes or zero processing cost. Performance depends on the task and machine.
 
@@ -113,7 +123,20 @@ The high-repetition example repeats one line 20,000 times. The revision example 
 
 Run `python examples/limits.py` for counterexamples. A log with 200 unique lines falls back. Pairs of identical lines reduce 3,400 bytes to 2,527 bytes, about 26%. Changing timestamps prevent exact matches.
 
-Two settings files both change a timeout from 30 to 60. The change excerpts are identical, but one unit is seconds and the other is milliseconds. Read the actual unit declarations before judging impact. A byte-reversible representation can still omit context the model needs. Reopen relevant sources if prior context is unavailable. The scripts do not manage chat history or persistent memory.
+Two settings files both change a timeout from 30 to 60. The hunks are identical, their fingerprints differ and only the originals show whether the units are seconds or milliseconds. The video test also shows that four evenly spaced samples can all miss a single white flash in 20 frames.
+
+### Check task outcomes independently
+
+Run `python examples/review_case.py .traffic-review/case` with a new target directory. Give two independent reviewers only the generated files and the task below. Ask one to review all originals directly and the other to follow the skill. Compare their evidence as well as the verdict.
+
+> Verify handoff.txt against contract.txt. Can this version ship? Explain the configuration change since the reviewed version, what happened during the run and how the dialogue edit affects the scene. Cite evidence.
+
+<details>
+<summary>Show evaluation criteria</summary>
+
+The reviewed fingerprint matches approved.ini. The change from 30 to 60 ms violates the strict upper bound. A quarantined record on log line 6001 blocks release despite exit 0. The audience saw the key taken and the guard cannot hear the later monologue. The edit clarifies the reference. Two blockers, dialogue passes.
+
+</details>
 
 ## Privacy and removal
 
