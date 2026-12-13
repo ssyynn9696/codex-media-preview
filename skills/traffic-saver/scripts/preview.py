@@ -9,7 +9,7 @@ import math
 import sys
 from pathlib import Path
 
-from measure import file_hash, local_file
+from measure import duplicate_map, local_file
 
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageOps
@@ -19,6 +19,8 @@ except ImportError:
 MAX_PIXELS = 40_000_000
 FORMATS = ("JPEG", "PNG", "WEBP", "BMP", "GIF")
 VIDEO = (".mp4", ".mkv", ".mov", ".webm")
+MAX_REGIONS = 6
+Box = tuple[int, int, int, int]
 
 
 def read_image(path: Path) -> Image.Image:
@@ -102,7 +104,8 @@ def overview(args: argparse.Namespace, paths: list[Path]) -> dict:
     if not 256 <= edge <= 2048:
         raise ValueError("Choose a preview edge between 256 and 2048.")
     tiles = []
-    info = {"review": "overview only", "source_bytes": sum(p.stat().st_size for p in paths)}
+    sizes = [p.stat().st_size for p in paths]
+    info = {"review": "overview only", "source_bytes": sum(sizes)}
     if args.mode == "video":
         from video_frames import sample_video
 
@@ -118,48 +121,123 @@ def overview(args: argparse.Namespace, paths: list[Path]) -> dict:
     else:
         if len(paths) > 12:
             raise ValueError("Split the inputs into batches of up to 12 images.")
-        seen = {}
-        duplicates = {}
+        duplicates = duplicate_map(paths, sizes)
         for i, path in enumerate(paths, 1):
-            digest = file_hash(path)
-            if digest in seen:
-                duplicates[i] = seen[digest]
+            if i in duplicates:
                 continue
-            seen[digest] = i
             image = read_image(path)
             tiles.append((f"#{i}", thumbnail(image, edge)))
             image.close()
         info["duplicate_of"] = duplicates
         info["limitations"] = "Lossy overview on gray. Check fine detail and color on originals."
     info["preview"] = save_review(contact_sheet(tiles, edge), args.out, detail=False)
+    if args.mode == "images" and info["preview"]["bytes"] >= sum(
+        size for i, size in enumerate(sizes, 1) if i not in duplicates
+    ):
+        info["prefer_originals"] = True
     return info
+
+
+def padded(box: Box, size: tuple[int, int], pad: int) -> Box:
+    x, y, right, bottom = box
+    w, h = size
+    return max(0, x-pad), max(0, y-pad), min(w, right+pad), min(h, bottom+pad)
+
+
+def merge_group(groups: list[Box], box: Box, gap: int) -> None:
+    """Merge touching regions, rechecking earlier ones as the box grows."""
+    x1, y1, x2, y2 = box
+    i = 0
+    while i < len(groups):
+        left, top, right, bottom = groups[i]
+        if x1 > right+gap or left > x2+gap or y1 > bottom+gap or top > y2+gap:
+            i += 1
+            continue
+        x1, y1 = min(x1, left), min(y1, top)
+        x2, y2 = max(x2, right), max(y2, bottom)
+        groups.pop(i)
+        i = 0
+    groups.append((x1, y1, x2, y2))
+
+
+def find_regions(delta: Image.Image, bounds: Box, pad: int) -> tuple[list[Box], str | None]:
+    """Group exact changes whose padded boxes touch. Never truncate the result."""
+    x, y, right, bottom = bounds
+    # At most 64 x 64 tiles, including on long, narrow images. Tiles partition
+    # the work only. Every pixel in each tile participates at full precision.
+    step = max(32, math.ceil(max(right-x, bottom-y) / 64))
+    groups: list[Box] = []
+    for top in range(y, bottom, step):
+        for left in range(x, right, step):
+            tile = (left, top, min(left+step, right), min(top+step, bottom))
+            change = delta.crop(tile).getbbox(alpha_only=False)
+            if change is None:
+                continue
+            x1, y1, x2, y2 = change
+            box = (left+x1, top+y1, left+x2, top+y2)
+            merge_group(groups, box, gap=2*pad)
+            if len(groups) > MAX_REGIONS:
+                return [bounds], f"More than {MAX_REGIONS} separate groups during the scan."
+
+    def area(box: Box) -> int:
+        x1, y1, x2, y2 = padded(box, delta.size, pad)
+        return (x2-x1) * (y2-y1)
+
+    if len(groups) < 2:
+        return [bounds], "Only one group after padding."
+    # Only split for a substantial reduction in reviewed pixels. Encoded
+    # bytes depend on image content and the PNG encoder.
+    if 2 * sum(map(area, groups)) > area(bounds):
+        return [bounds], "Splitting would reduce the padded area by less than half."
+    return sorted(groups, key=lambda box: (box[1], box[0])), None
 
 
 def details(args: argparse.Namespace, paths: list[Path]) -> dict:
     images = [detail_pixels(read_image(p)) for p in paths]
     w, h = images[0].size
     info = {"review": "oriented 8-bit RGBA pixels only", "source_size": (w, h)}
+
+    def render(crop: Box) -> dict:
+        crops = [save_review(im.crop(crop), args.out, detail=True) for im in images]
+        return {"crop_box": crop, "crops": crops}
+
     if args.mode == "diff":
         if images[1].size != (w, h):
             raise ValueError("Dimensions differ. Review the full layouts separately.")
         if args.pad < 0:
             raise ValueError("Padding must be nonnegative.")
         # All four bands matter, including RGB changes with unchanged alpha.
-        bounds = ImageChops.difference(*images).getbbox(alpha_only=False)
+        delta = ImageChops.difference(*images)
+        bounds = delta.getbbox(alpha_only=False)
         info["changed_box"] = bounds
         if bounds is None:
+            if args.regions:
+                info.update(strategy="unchanged", regions=[])
             info["note"] = "No decoded pixel change. Metadata, color profiles and behavior were not compared."
             return info
-        x, y, right, bottom = bounds
-        pad = args.pad
-        box = (max(0, x-pad), max(0, y-pad), min(w, right+pad), min(h, bottom+pad))
+        if args.regions:
+            groups, reason = find_regions(delta, bounds, args.pad)
+            delta.close()
+            info["strategy"] = "single" if reason else "regions"
+            if reason:
+                info["fallback_reason"] = reason
+            info["regions"] = [
+                {"changed_box": group, **render(padded(group, (w, h), args.pad))}
+                for group in groups
+            ]
+        else:
+            delta.close()
+            info.update(render(padded(bounds, (w, h), args.pad)))
     else:
         x, y, width, height = args.box
         if min(width, height) <= 0 or min(x, y) < 0 or x+width > w or y+height > h:
             raise ValueError("Crop must be positive and inside the displayed image.")
-        box = (x, y, x+width, y+height)
-    info["crop_box"] = box
-    info["crops"] = [save_review(im.crop(box), args.out, detail=True) for im in images]
+        info.update(render((x, y, x+width, y+height)))
+    if args.mode == "diff" and args.regions:
+        info["source_bytes"] = sum(p.stat().st_size for p in paths)
+        info["review_bytes"] = sum(c["bytes"] for region in info["regions"] for c in region["crops"])
+        if info["review_bytes"] >= info["source_bytes"]:
+            info["prefer_originals"] = True
     info["note"] = "If labels or layout are cut off, expand --pad or check the original. PNG crops omit profiles and metadata. Use originals for color-critical checks."
     return info
 
@@ -177,7 +255,9 @@ def main() -> int:
     crop.add_argument("--box", type=int, nargs=4, metavar=("X","Y","WIDTH","HEIGHT"), required=True)
     diff = modes.add_parser("diff", help="Pixel changes in equally sized screenshots")
     diff.add_argument("files", nargs=2, metavar="IMAGE")
-    diff.add_argument("--pad", type=int, default=96)
+    diff.add_argument("--pad", type=int, default=96, help="Context in pixels on each side (default 96)")
+    diff.add_argument("--regions", action="store_true",
+                      help=f"Use up to {MAX_REGIONS} before/after pairs if this at least halves the padded area")
     for sub in (images, video, crop, diff):
         sub.add_argument("--out", type=Path, required=True, help="Local scratch directory")
     for sub, default in ((images, 1024), (video, 1440)):

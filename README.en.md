@@ -6,6 +6,10 @@ Review visual changes and long logs using small local inputs when they contain e
 
 **Quality comes first.** Skip any optimization that might compromise accuracy, slow down useful work or hide relevant context. The skill leaves the model, reasoning effort, service tier, independent review, tests and network settings alone.
 
+## When to skip extra processing
+
+Use the original for small files, a first reading, uncertain benefits or time-sensitive work. Pick one appropriate helper when useful. A single edit to a story can change a character’s motivation, so read the relevant scenes in full. Check callers, dependencies and tests during code review. For tables, check all relevant rows locally and surface counts and exceptions. Use page text for structure and actual visual checks for layout.
+
 ## Install
 
 Download the repository and copy the [traffic-saver directory](skills/traffic-saver) with all its contents to **one** of these locations. Check for an existing installation before copying.
@@ -55,6 +59,20 @@ python scripts/measure.py A.png B.png --compare .traffic-review/REPLACE_WITH_PRE
 | video | Local MP4, MOV, MKV or WebM with 1 to 12 visual samples. Times are requested interval midpoints. Check original motion, brief defects and audio separately. Maximum input pixel count is 8192 × 4320. Each subprocess has a 15-second timeout. |
 | excerpt | Numbered UTF-8 text. Default head and tail are 12 and 20 lines. Repeated literal matches use case-insensitive OR with two lines of context by default. Output defaults to 8192 bytes and each line gets up to a quarter. Dots mark omissions. The clipped count covers shortened lines shown. Expand the review when needed. Search terms can miss domain-specific or translated warnings. |
 
+### Optional exact comparisons
+
+~~~sh
+python scripts/lossless.py screen.png --out .traffic-review
+python scripts/preview.py diff before.png after.png --regions --out .traffic-review
+python scripts/changes.py before.txt after.txt --context 3
+python scripts/repeats.py build.log
+~~~
+
+- **Full-size review.** For plain static 8-bit PNGs between 32 KiB and 64 MiB, up to 16 million pixels, verify every decoded RGBA pixel after lossless WebP encoding. Skip if the viewer lacks support, the copy would save less than 10%, or the input carries color profiles or orientation data. Review copies omit metadata. Honor `use_original` and check originals for color, edits and delivery.
+- **Distant screenshot changes.** Review every before/after pair. The helper checks all pixels, pads by 96 pixels and splits into at most six regions only if their combined area is at most half the single crop area. Expand context when needed. If `prefer_originals` is true, the source files are no larger.
+- **Revisions.** Compare two stable UTF-8 snapshots up to 2 MiB and 100,000 lines each. Use only with a previously reviewed baseline. Quoted hunks preserve whitespace and line endings. Exit 1 means use originals. Exit 2 indicates unavailable files or invalid arguments. These hunks are for review, not for Git patch application.
+- **Repeated logs.** Only identical adjacent UTF-8 lines are folded. When `complete` is true, expand each `[count, line]` in order to restore every byte. Add `--numbered` for `[first line, count, line]` with 1-based positions. When incomplete, inspect the source. Both text helpers default to 8192 output bytes, adjustable with `--max-bytes`. The separate excerpt tool reports `omitted_hits` when the output budget hides matching lines.
+
 ## Reproducible example
 
 Run from the repository root with synthetic inputs.
@@ -67,6 +85,19 @@ python -B -m unittest discover -s tests -v
 A Python 3.13 and Pillow 12.3 run measured 77,857 bytes for two 2400 × 1440 screenshots with a single added dot. The pair of native-size crops used 3,022 bytes. A 260,026-byte sample log yielded 126 bytes around the only error. Output sizes vary by encoder. A widespread UI change can make crops as large as the originals.
 
 These are **local file and text sizes**. The scripts cannot measure uploads, change how a client sends history or determine provider charges. To compare real usage, hold the model, reasoning level and network conditions steady on similar tasks. Verify work quality, missed defects and time first, then compare the same network or provider counters. Allow for background activity and delayed accounting.
+
+### Replay checks
+
+Run `python examples/quality_check.py` to verify reconstruction and measure elapsed time including process startup. One synthetic run produced the following local byte counts.
+
+| Sample | Baseline bytes | Review bytes | Check |
+| --- | ---: | ---: | --- |
+| Two distant changes in a 2400 × 1440 UI | One before/after region pair, 110,410 | Separate pairs, 9,960 | Reconstructed every pixel |
+| Full screenshot | PNG 55,899 | WebP 8,374 | Verified every decoded RGBA channel |
+| 20,000 repeated lines with a warning and a final message | 140,021 | 102 | Restored every byte |
+| Two edits in 4,000 lines | New version 100,002 | 601 | Replayed the changes on the known baseline byte for byte |
+
+Treat these as separate examples. Pixel or byte equality cannot guarantee identical reasoning outcomes or zero processing cost. Performance depends on the task and machine.
 
 ## Privacy and removal
 

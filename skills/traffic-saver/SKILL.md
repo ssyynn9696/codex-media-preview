@@ -1,27 +1,25 @@
 ---
 name: traffic-saver
-description: Reduce avoidable Codex traffic when comparing local screenshots or prototypes, reviewing batches of images or video, inspecting large logs or diffs, or planning a media-heavy handoff. Use for bandwidth-conscious review or requests to save upload data, 节省流量, 截图对比, 视频抽帧, 大日志排查. Keep the original quality, reasoning and review requirements.
+description: Save upload traffic during iterative visual review, large log analysis, text or code revision checks and repeated tool output. Use for 节省流量、截图对比、反复审稿、大日志排查. Keep reasoning quality and verification intact.
 ---
 
 # Traffic Saver
 
-**Preserve accuracy, quality and completion speed.** Skip any optimization that could hide relevant evidence or add needless work. Keep the requested model, reasoning effort, speed tier, independent reviewers and tests. Go straight to original inputs when necessary. Do not change network settings, client configuration or personal instructions.
+**Quality and speed come first.** Skip extra processing for small inputs, one-off reads, uncertain gains or time-critical work. Keep model, effort, speed tier, parallelism, context and tests as required. Never change settings. Inspect originals whenever a shortcut could affect a decision.
 
-## Choose the smallest sufficient view
+Choose only the relevant option below. Run scripts relative to this skill with actual file paths. Use a private local scratch directory for copies. On missing dependencies, errors, incomplete output, no size benefit or a fallback flag, use the source or an appropriate native tool. No retry loops.
 
-Run helpers from this skill's directory, using the task's actual paths. Put generated copies under a private local scratch directory outside deliverables. Replace the sample paths. Use Python 3.10+, Pillow 10.1+ for images, and FFmpeg with ffprobe for video. If dependencies are missing, use available local equivalents or inspect the source directly.
+## Keep all relevant information
 
-- For exact duplicates, compare local bytes once with `python scripts/measure.py A B C`. The result uses 1-based input positions. Reuse prior findings only when the source and question match.
-- For a rough visual survey, run `python scripts/preview.py images A.png B.png --out SCRATCH`. View the returned preview once if useful. Up to 12 inputs per sheet. Tiles use input numbers. A single small original may already be cheaper.
-- For repeated UI revisions, use `python scripts/preview.py diff before.png after.png --out SCRATCH`. Inspect both PNG crops in input order. If the label or surrounding layout is unclear, enlarge --pad or open the originals before naming the changed element. An empty change box means decoded RGBA pixels matched. Check profiles, behavior, layout at other sizes and accessibility separately where relevant.
-- For local detail, use `python scripts/preview.py crop A.png --box X Y WIDTH HEIGHT --out SCRATCH` in EXIF-oriented original pixels. If coordinates are uncertain, look at the original. Crops discard metadata and color profiles.
-- For navigation through a video, run `python scripts/preview.py video clip.mp4 --frames 6 --out SCRATCH`. Check the original continuous segments and audio for timing, cuts, motion, dialogue and synchronization. Samples cannot rule out isolated defects.
-- For large UTF-8 text, start with a file list or diff stat. Use `python scripts/excerpt.py build.log --match "error" --match "warn" --match "fail" --context 3` or omit the match for head and tail. Search terms are hints. Check overall status, other languages and domain-specific diagnostics before reporting success. Gaps, clipped lines or unexamined matches require expanding the relevant range before drawing conclusions. Read full functions, dependencies and tests whenever needed. Excerpts can contain sensitive information. Keep private data out of shared outputs.
+- Text or code revisions with an already reviewed baseline: run `python scripts/changes.py BEFORE AFTER`. Quoted lines preserve whitespace and endings. Exit 1 means use originals. Read full functions, callers, surrounding scenes or chapters when meaning or continuity matters.
+- Repetitive UTF-8 logs: run `python scripts/repeats.py LOG`. Only complete=true gives all lines as ordered [count, line] runs. Add --numbered for [first line, count, line]. Check the exit status of the underlying task. For navigation in large logs use `python scripts/excerpt.py LOG --match error --match warn --match fail --context 3`. Look beyond keywords. Investigate gaps, omitted_hits and clipped lines before concluding.
+- For repeated screenshot review use `python scripts/preview.py diff BEFORE AFTER --out DIR`. Add --regions for distant changes. Inspect every changed pair, expand --pad for labels and check original layouts and behavior. Matching pixels say nothing about metadata or interaction.
+- For full-size plain PNGs in a WebP-capable viewer, `python scripts/lossless.py FILE --out DIR` verifies every decoded RGBA pixel. Skip for color, metadata, editing inputs or delivery. For native detail use `python scripts/preview.py crop FILE --box X Y WIDTH HEIGHT --out DIR` in EXIF-oriented pixels.
 
-## Finish with full evidence
+## Navigate without losing evidence
 
-Use previews only for triage. For lettering, color, fine texture, lossless comparisons, editing inputs and final review, use the appropriate originals at the required fidelity. Keep the source untouched. Do not substitute review copies for deliverables.
+Use `python scripts/preview.py images A B --out DIR` for a numbered overview or `python scripts/preview.py video CLIP --frames 6 --out DIR` to locate segments. Overviews are lossy. Verify details on originals, review continuous footage and audio for timing, and preserve source fidelity in final outputs.
 
-For large parallel tasks, share relevant paths, timestamps, changed regions and decisions instead of redundant attachments. Pass full context whenever needed. Avoid pasting binary data as text. Preserve continuity and keep working through verification. Never force a new chat or truncate an important review.
+For large tables, run the required checks on every relevant row locally and return counts plus exceptions. For browser work, use concise page text for structure and actual visuals for appearance. Keep full diagnostics locally. Share paths, timecodes and verified findings across tasks, retaining enough original context for independent review. Never force a new chat or paste large binary strings.
 
-When asked to measure, run `python scripts/measure.py A B --compare PREVIEW` on explicit files. Report local file bytes only. Avoid inferring billed traffic or claiming a cache hit saved an upload. The helpers do not control client request construction or material the user already attached.
+`python scripts/measure.py A B --compare COPY` compares local bytes only. Verify matching sources and questions before reusing conclusions. Helpers cannot control uploads, chat history or billing. Keep private material out of public outputs.

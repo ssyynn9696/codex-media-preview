@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 
@@ -22,20 +23,25 @@ def file_hash(path: Path) -> str:
     return result.hexdigest()
 
 
-def inventory(files: list[str]) -> dict:
+def duplicate_map(paths: list[Path], sizes: list[int]) -> dict[int, int]:
+    counts = Counter(sizes)
     seen = {}
-    sizes = []
     duplicates = {}
-    for index, name in enumerate(files, 1):
-        path = local_file(name)
-        size = path.stat().st_size
-        sizes.append(size)
-        digest = file_hash(path)
+    for index, (path, size) in enumerate(zip(paths, sizes), 1):
+        # Distinct lengths already prove inequality. Avoid reading those files.
+        digest = (size, file_hash(path) if counts[size] > 1 else None)
         if digest in seen:
             duplicates[index] = seen[digest]
         else:
             seen[digest] = index
-    unique = sum(sizes[i-1] for i in seen.values())
+    return duplicates
+
+
+def inventory(files: list[str]) -> dict:
+    paths = [local_file(name) for name in files]
+    sizes = [p.stat().st_size for p in paths]
+    duplicates = duplicate_map(paths, sizes)
+    unique = sum(size for i, size in enumerate(sizes, 1) if i not in duplicates)
     return {"files": len(files), "bytes": sum(sizes), "unique_bytes": unique,
             "duplicate_bytes": sum(sizes) - unique, "duplicate_of": duplicates}
 

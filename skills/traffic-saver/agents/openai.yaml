@@ -1,4 +1,4 @@
 interface:
   display_name: "Traffic Saver"
-  short_description: "Reduce repeat uploads while preserving review quality"
+  short_description: "Review original pixels, text changes and repeated logs"
   default_prompt: "Use $traffic-saver to review my local files efficiently and verify every important detail against the originals."

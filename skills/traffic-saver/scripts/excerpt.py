@@ -80,6 +80,7 @@ def preview(source, args):
     last = Buffer(budget, None if args.match else args.tail, latest=not args.match)
     before = Buffer(budget, args.context, latest=True)
     total = hits = through = 0
+    hit_numbers = set()
     # Leave room for other lines, including the end of the file.
     for total, (data, hit, clipped) in enumerate(rows(source, args.match, budget // 4), 1):
         row = (total, f"{total}: ".encode() + data + b"\n", clipped)
@@ -89,6 +90,8 @@ def preview(source, args):
         elif hit:
             hits += 1
             first.add(row)
+            if first.items and first.items[-1][0] == total:
+                hit_numbers.add(total)
             for previous in reversed(before.items):
                 last.add(previous)
             before = Buffer(budget, args.context, latest=True)
@@ -105,13 +108,14 @@ def preview(source, args):
         pairs = zip_longest(first.items, reversed(last.items))
         candidates = chain.from_iterable(pairs)
 
-    def summary(shown, clipped):
+    def summary(shown, clipped, omitted):
         matches = f" matches={hits}" if args.match else ""
-        return f"[lines={total}{matches} shown={shown} clipped={clipped}]\n".encode()
+        missing = f" omitted_hits={omitted}" if omitted else ""
+        return f"[lines={total}{matches} shown={shown} clipped={clipped}{missing}]\n".encode()
 
     chosen = {}
     truncated = 0
-    left = budget - len(summary(total, total)) - (len(GAP) if total else 0)
+    left = budget - len(summary(total, total, hits)) - (len(GAP) if total else 0)
     for row in candidates:
         if not row or row[0] in chosen:
             continue
@@ -126,7 +130,8 @@ def preview(source, args):
             truncated += clipped
             left -= cost
 
-    result = bytearray(summary(len(chosen), truncated))
+    missing = hits - sum(n in hit_numbers for n in chosen)
+    result = bytearray(summary(len(chosen), truncated, missing))
     previous = 0
     for number in sorted(chosen):
         if previous + 1 < number:
