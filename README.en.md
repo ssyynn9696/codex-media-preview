@@ -22,7 +22,15 @@ Alternatively, ask Codex to install the skill.
 
 > Install skills/traffic-saver from ssyynn9696/codex-media-preview on GitHub in my user skills directory after reviewing the files. Keep other settings unchanged.
 
-Open a new chat and invoke `$traffic-saver`. Restart Codex if it does not appear. See the [official guide to skills](https://developers.openai.com/codex/skills/).
+### Optional default for matching tasks
+
+Codex can [select a matching skill](https://learn.chatgpt.com/docs/build-skills) automatically. You can also invoke `$traffic-saver` explicitly. To make the preference part of new sessions, ask Codex once after installation.
+
+> Preserve my existing user-level AGENTS.md and add or merge this preference. Use $traffic-saver by default for visual batches, video review, repeated screenshot checks, repetitive logs and multi-round revision comparisons. Skip small jobs. If the baseline is uncertain or context has changed, reread the relevant source, dependencies and constraints first. Preserve reasoning effort, speed, verification and necessary context. Do not clear history or modify memory to save bandwidth.
+
+[User instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md) guide the agent. They cannot enforce invocation on every task or intercept requests. Installation alone does not edit those preferences. Remove the added preference to opt out.
+
+### Requirements
 
 The text and measurement helpers use Python 3.10+ and its standard library. Image previews need Pillow 10.1+ in the same environment. Run `python -m pip install "Pillow>=10.1"` if needed. Video sampling also requires the ffmpeg and ffprobe executables on PATH. The skill can use other local tools or inspect originals directly if dependencies are unavailable.
 
@@ -98,6 +106,14 @@ Run `python examples/quality_check.py` to verify reconstruction and measure elap
 | Two edits in 4,000 lines | New version 100,002 | 601 | Replayed the changes on the known baseline byte for byte |
 
 Treat these as separate examples. Pixel or byte equality cannot guarantee identical reasoning outcomes or zero processing cost. Performance depends on the task and machine.
+
+### When the savings disappear
+
+The high-repetition example repeats one line 20,000 times. The revision example changes only two of 4,000 lines. The comparison excludes the initial baseline, follow-up reads and transport overhead.
+
+Run `python examples/limits.py` for counterexamples. A log with 200 unique lines falls back. Pairs of identical lines reduce 3,400 bytes to 2,527 bytes, about 26%. Changing timestamps prevent exact matches.
+
+Two settings files both change a timeout from 30 to 60. The change excerpts are identical, but one unit is seconds and the other is milliseconds. Read the actual unit declarations before judging impact. A byte-reversible representation can still omit context the model needs. Reopen relevant sources if prior context is unavailable. The scripts do not manage chat history or persistent memory.
 
 ## Privacy and removal
 
