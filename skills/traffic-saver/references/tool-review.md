@@ -11,13 +11,15 @@ Apply only the relevant section. Follow the host's tool policies, permissions an
 
 ## Computer Use
 
-- For state or text, use supported structured reads when adequate. For appearance, interaction and uncertain state, inspect the actual interface. Follow required screenshots, visibility checks and confirmations.
-- Use fresh evidence after actions, loading, resize, focus or selection changes. Reuse an existing screenshot only if the relevant state is still known. Wait for meaningful completion signals rather than taking a series of identical screenshots. Never infer success from an unchanged image.
-- Prefer a supported window/region capture only when context, overlays and neighboring controls remain clear. A crop made after an image already entered the conversation cannot undo that transfer.
+- Keep the native tool workflow and required checks. A fresh structured read can answer a plain state or text question when sufficient. For layout, tiny text, canvas controls, overlays, motion, drag targets or conflicts, use current native visual evidence with full relevant context. Preserve host confirmations and normal observation frequency.
+- Ground actions in the latest valid observation for the correct window, tab and target. Refresh as required after input, loading, scrolling, focus, selection, zoom, resize, reflow, unexpected events or a handoff. Verify focus before typing. Use the host's current coordinate system. Old views are for historical comparisons only.
+- A pending message, static screen or changed pixels alone cannot establish success. Check the task's completion signal and error state. If the result is uncertain, inspect it before any retry. Never replay a consequential action to obtain a cleaner result.
+- If the tool already displayed an observation for this decision, omit only a redundant manual re-attachment. Do not suppress automatic screenshots or a new check. Never insert conversion, hashing, crops, diffs, frame caps, timers or extra tool calls into live control for savings. Saved screenshots can be reviewed separately with the file helpers.
 
 ## CLI and MCP
 
 - Use the existing authorized session where possible. Avoid duplicate discovery, installation, startup or retries. Preserve required initialization and clean environments for reproducibility. Never replay a side-effecting command to reduce its output.
+- For repeated authorized requests to the same origin in scripts you control, reuse a client connection pool when supported. Isolate users, credentials and jobs. Keep certificate checks, network policy, concurrency, timeouts and fresh-result requirements intact. Do not replay writes, change exit routes or adjust DNS for savings.
 - Ask for relevant fields or a scoped operation at source when supported. Check continuation tokens, truncation, warnings and partial responses. Retrieve all needed pages and include dependencies and exceptions. Do not reuse cached findings across changes in versions, arguments, environment, permissions or state.
 - For large local outputs, use native logging or private files when this preserves behavior. Keep stdout, stderr and the original exit status. Check the full relevant data locally, then return evidence such as counts, exceptions and exact locations. Avoid interactive redirection when it changes behavior. Do not paste binary blobs, scene dumps or inline image strings when a trusted, accessible file reference works.
 - A remote service cannot necessarily read a local path. Never publish a file to make it accessible. If a tool requires the original input, use its authorized transfer method. This skill cannot intercept automatic attachments, protocol traffic, remote tool startup or client history.

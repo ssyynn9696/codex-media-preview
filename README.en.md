@@ -1,6 +1,6 @@
 # Traffic Saver for Codex
 
-Traffic Saver is a Codex skill that reduces repeated uploads by comparing screenshots, checking Blender scenes, inspecting logs and reviewing revisions locally. Keep original sources available for fine details, context and final acceptance.
+Traffic Saver is a Codex skill that reduces repeated uploads by comparing screenshots, checking Blender scenes, inspecting logs and reviewing revisions locally. It also helps avoid redundant build copies and inventories project size. Keep original sources available for fine details, context and final acceptance.
 
 **If you upload 10 GB of web or app prototype screenshots for review each month, lossless copies could save about 2 GB** on a workload like our sample. Actual savings depend on the images and how your client transfers them.
 
@@ -30,7 +30,7 @@ For example, suppose your monthly data usage is 50 GB, including 5 GB of prototy
 | Illustration and reference images | Reuse duplicates, navigate with numbered sheets and use lossless copies when suitable | Original colors, brushwork, text and transparency |
 | Video review | Find segments with local frame samples | Continuous motion, brief glitches, sound, lip sync and pacing |
 | Blender | Read dimensions, positions and mesh counts directly | Silhouettes from multiple angles, topology, materials, lighting, animation and final renders |
-| Computer Use | Check text and state without repeatedly capturing unchanged screens | Refresh evidence after changes and verify layout, occlusion and interactions |
+| Computer Use | Avoid manually reattaching an observation already displayed for the same decision | Preserve native visuals, timing, target checks and outcome verification |
 | CLI, MCP and long logs | Request relevant fields, check full results locally and fold repeated lines | All relevant pages, exceptions, order, counts and exit status |
 | Code, scripts and drafts | Locate edits against the correct reviewed version | Dependencies, character motivation, continuity and tests |
 | Long tasks and independent review | Share accessible file locations and verified findings | Keep original evidence and context available to reviewers |
@@ -55,7 +55,7 @@ The helpers leave chat history and persistent memory alone. A locally reversible
 Separate local processing, tool results and network usage. Startup counts, screenshot counts and local history sizes cannot establish upload volume. The skill cannot intercept automatic screenshots, client history, handshakes or remote transfers.
 
 - In Blender query the required objects and fields in the existing session. Check dimensions and mesh counts numerically. Preserve views, topology checks, material, lighting, animation and final render review. Prefer accessible local reference paths for batches and check the originals when needed.
-- In Computer Use check text and state through supported structured reads when sufficient. Watch completion signals, inspect the real interface for layout, occlusion and interaction, and refresh evidence after changes. Preserve required screenshots and confirmations.
+- In live Computer Use keep the normal observation frequency, resolution and checks. Never add conversion, cropping or diffing to live control. Check the current target before clicking and focus before typing. Inspect the current view for overlays, layout changes, small text or uncertainty. Verify the final outcome beyond pending messages. Image savings estimates apply only to saved files.
 - For CLI and MCP reuse trusted sessions when appropriate. Limit bulky responses at source by selecting fields and objects. Keep complete private logs, stderr and exit status. Follow every relevant page and verify exceptions. Never rerun a write just to get shorter output.
 
 To try a read-only scene query with an installed Blender, run this inside `skills/traffic-saver`. It starts a separate default scene without loading a project.
@@ -65,6 +65,14 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 -
 ~~~
 
 In existing Blender Python sessions the helper exposes `facts(bpy.context, names)`. Query up to twelve exact names in the current view layer or pass an empty list for counts and settings. Inspect status fields. Viewport counts and visibility flags cannot establish final render appearance. See [tool review](skills/traffic-saver/references/tool-review.md).
+
+### Large projects and storage
+
+Where build tools support separate outputs, share verified read-only inputs across runs and isolate writable files. Keep full copies when required for safety or validation. During development, reference shared media where supported and verify the packaged deliverable independently.
+
+For example, five independent copies of 2 GB of immutable inputs occupy 10 GB. Sharing one copy could avoid 8 GB of local storage before counting new outputs. Uploads must be measured separately.
+
+From the skill folder, run `python scripts/workspace.py PROJECT` to group local logical sizes by directory. Add `--duplicates --min-mib 2` only to check matching content among same-sized files of at least 2 MiB. The helper is read-only. Matching content may have independent uses or recovery requirements. See [workspace guidance and output limits](skills/traffic-saver/references/workspace.md).
 
 ## Install
 
@@ -82,7 +90,7 @@ Alternatively, ask Codex to install the skill.
 
 Codex can [select a matching skill](https://learn.chatgpt.com/docs/build-skills) automatically. You can also invoke `$traffic-saver` explicitly. To make the preference part of new sessions, ask Codex once after installation.
 
-> Preserve my existing user-level AGENTS.md and add or merge this preference. Use $traffic-saver by default for visual batches, video review, repeated screenshot, Blender or Computer Use checks, large CLI or MCP outputs, repetitive logs and revision comparisons. Skip small jobs. If the baseline is uncertain or context has changed, reread the relevant source, dependencies and constraints first. Preserve reasoning effort, speed, verification and necessary context. Do not clear history or modify memory to save bandwidth.
+> Preserve my existing user-level AGENTS.md and add or merge this preference. Use $traffic-saver by default for visual batches, video review, repeated screenshot, Blender or Computer Use checks, large CLI or MCP outputs, repetitive logs, revision comparisons, large builds, repeated tests and project size checks. Skip small jobs. If the baseline is uncertain or context has changed, reread the relevant source, dependencies and constraints first. Preserve reasoning effort, speed, verification and necessary context. Do not clear history or modify memory to save bandwidth.
 
 [User instructions](https://learn.chatgpt.com/docs/agent-configuration/agents-md) guide the agent. They cannot enforce invocation on every task or intercept requests. Installation alone does not edit those preferences. Remove the added preference to opt out.
 
@@ -185,6 +193,6 @@ The reviewed fingerprint matches approved.ini. The change from 30 to 60 ms viola
 
 ## Privacy and removal
 
-The helpers process selected local files or the Blender scene explicitly queried. They make no network requests, collect no telemetry and never inspect account credentials, chat history or proxy settings on their own. Cloud placeholders can cause the operating system to fetch files. Material shown to a model may still travel over the network. Treat crops, scene details, logs and excerpts as private. Keep scratch directories out of version control.
+The helpers process selected files, directories or Blender scenes locally, without telemetry or network requests. Choose a stable, trusted local project without credentials, private records or unrelated data. The optional duplicate check reads matching candidates. Cloud placeholders can cause the operating system to fetch files. Material shown to a model may still travel over the network. Treat crops, scene details, logs and excerpts as private. Keep scratch directories out of version control.
 
 To uninstall, remove the installed traffic-saver directory and any unneeded preview copies. An independent community project.

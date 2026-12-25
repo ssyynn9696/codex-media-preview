@@ -1,7 +1,7 @@
 interface:
   display_name: "Traffic Saver"
-  short_description: "Review original pixels, text changes and repeated logs"
-  default_prompt: "Use $traffic-saver to review my local files efficiently and verify every important detail against the originals."
+  short_description: "Reduce repeated transfers and review large workspaces"
+  default_prompt: "Use $traffic-saver to review my work, avoid redundant copies and preserve quality, originals and rollback data."
 
 policy:
   allow_implicit_invocation: true
